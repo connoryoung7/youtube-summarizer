@@ -1,0 +1,68 @@
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://postgres:postgres@postgres:5432/youtube
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: youtube
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Creates the tables on first start.
+      - ./src/youtube_summarizer/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d youtube"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # Channel syncs and other Data API work.
+  worker:
+    <<: *app
+    command: celery -A youtube_summarizer.celery_app worker --queues=default --concurrency=2 --loglevel=INFO
+
+  # Transcript downloads. One at a time is plenty: requests are spaced out by the shared
+  # rate limiter regardless of how many workers run.
+  transcript-worker:
+    <<: *app
+    command: celery -A youtube_summarizer.celery_app worker --queues=transcripts --concurrency=1 --loglevel=INFO --hostname=transcripts@%h
+
+  # Schedules channel syncs and the pending-transcript sweep.
+  beat:
+    <<: *app
+    command: celery -A youtube_summarizer.celery_app beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule
+
+  # For one-off commands: docker compose run --rm cli channels add @handle
+  cli:
+    <<: *app
+    entrypoint: ["youtube-summarizer"]
+    restart: "no"
+    profiles: ["cli"]
+
+volumes:
+  postgres-data:
+  redis-data:
