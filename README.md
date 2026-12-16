@@ -1,1 +1,98 @@
 # youtube-summarizer
+
+Pulls the newest videos and shorts from the YouTube channels you track, or specific videos
+you name, and downloads their transcripts into Postgres. The work runs on a Celery queue,
+and transcript requests are rate limited across all workers so YouTube doesn't block you.
+
+## Quick start (Docker)
+
+```sh
+cp .env.example .env            # then set YOUTUBE_API_KEY
+docker compose up -d --build    # postgres, redis, two workers and the scheduler
+
+docker compose run --rm cli channels add @thatpickleballguy @Richard_pickleball \
+    @Ryanfupickleball @pickleballplaybook @johncincolapickleball
+docker compose run --rm cli status
+docker compose logs -f transcript-worker
+```
+
+## Running on the host
+
+Needs Postgres and Redis running locally (the URLs in `.env`).
+
+```sh
+uv sync
+uv run main.py init-db
+uv run celery -A celery_app worker --queues=default --concurrency=2 --loglevel=INFO
+uv run celery -A celery_app worker --queues=transcripts --concurrency=1 --loglevel=INFO --hostname=transcripts@%h
+uv run celery -A celery_app beat --loglevel=INFO
+```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `main.py channels add @handle ... [--max-videos N] [--max-shorts N]` | Track channels and sync them now. Takes `@handle`, a `UC...` id, or a channel URL. `--max-shorts 0` skips shorts. |
+| `main.py channels list [--all]` | Tracked channels, their limits, and when they last synced. |
+| `main.py channels remove @handle` | Stop syncing a channel. Its data is kept. |
+| `main.py sync [@handle ...]` | Sync now rather than waiting for the schedule (every 6h by default). |
+| `main.py videos add URL-or-id ...` | Fetch specific videos or shorts from any channel. |
+| `main.py status` | Transcript counts, queue length, and whether fetching is paused. |
+| `main.py export [dir] [--channel @handle]` | Write transcripts as text files, one folder per channel. |
+| `main.py retry-failed` | Give videos that failed every attempt another set of attempts. |
+| `main.py unblock` | End a block pause early, e.g. after switching proxy. |
+
+With Docker, run these as `docker compose run --rm cli <command>`.
+
+## How it avoids getting blocked
+
+Videos are discovered through the **YouTube Data API**. It's quota-based, with 10,000
+units a day, and a sync costs about 3 units per channel, so blocking isn't a concern there.
+Each channel's `UULF` and `UUSH` playlists are read to tell long-form videos from shorts
+exactly.
+
+Transcripts come from YouTube's **web endpoints** through `youtube-transcript-api`. These
+are the requests that get IPs blocked, so they're handled carefully:
+
+- **One shared rate limit.** Every transcript request reserves the next slot on a
+  timeline kept in Redis (`TRANSCRIPT_RATE_LIMIT`, default 4/minute). Each gap also gets
+  0–5 seconds of random jitter. Adding workers doesn't raise the rate. Celery's own
+  `rate_limit` option is per worker, which is why it isn't used.
+- **A circuit breaker.** When YouTube answers with a 429, a captcha, or a bot check, all
+  transcript fetching pauses for 30 minutes. A repeat within 24 hours doubles the pause,
+  up to 6 hours. Tasks that start during a pause leave their video pending without
+  touching YouTube.
+- **No retry storms.** Nothing is retried straight away. A video that hits a transient
+  error is retried after 15 minutes, then 30, then 1 hour, and so on, up to 5 attempts. A
+  sweep every 15 minutes queues whatever is due, a batch at a time.
+- **New uploads are rechecked.** Auto-generated captions can take hours to appear, so a
+  video under a day old with no transcript is checked again at 2, 6, 12 and 24 hours old
+  before it's marked `unavailable`.
+
+Rate limiting helps on home and office connections. **Cloud server IPs (AWS, GCP, Azure,
+...) are often blocked outright, however slowly you go.** If you deploy to one, set
+`TRANSCRIPT_PROXY_URL` to a rotating residential proxy.
+
+## Where things are stored
+
+- `channels`: tracked channels and how many recent videos and shorts to pull from each.
+- `videos`: metadata, plus `transcript_status` (`pending`, `fetched`, `unavailable` or
+  `failed`) and the last error.
+- `transcripts`: the full text, plus `segments` (JSON with each line's start time and
+  duration), the language, and whether the captions were auto-generated.
+
+Transcripts are taken in the languages in `TRANSCRIPT_LANGUAGES`, preferring
+creator-provided captions over auto-generated ones. A video with none in those languages
+gets whatever language it has.
+
+## Tests
+
+```sh
+uv run pytest                    # unit tests
+TEST_REDIS_URL=redis://localhost:6379/15 \
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/youtube \
+uv run pytest                    # plus the rate limiter, breaker and SQL against real services
+```
+
+Pointing the tests at a shared Redis or Postgres is safe: they use unique keys and a
+throwaway schema.
