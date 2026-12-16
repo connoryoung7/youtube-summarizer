@@ -22,27 +22,28 @@ Needs Postgres and Redis running locally (the URLs in `.env`).
 
 ```sh
 uv sync
-uv run main.py init-db
-uv run celery -A celery_app worker --queues=default --concurrency=2 --loglevel=INFO
-uv run celery -A celery_app worker --queues=transcripts --concurrency=1 --loglevel=INFO --hostname=transcripts@%h
-uv run celery -A celery_app beat --loglevel=INFO
+uv run youtube-summarizer init-db
+uv run celery -A youtube_summarizer.celery_app worker --queues=default --concurrency=2 --loglevel=INFO
+uv run celery -A youtube_summarizer.celery_app worker --queues=transcripts --concurrency=1 --loglevel=INFO --hostname=transcripts@%h
+uv run celery -A youtube_summarizer.celery_app beat --loglevel=INFO
 ```
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `main.py channels add @handle ... [--max-videos N] [--max-shorts N]` | Track channels and sync them now. Takes `@handle`, a `UC...` id, or a channel URL. `--max-shorts 0` skips shorts. |
-| `main.py channels list [--all]` | Tracked channels, their limits, and when they last synced. |
-| `main.py channels remove @handle` | Stop syncing a channel. Its data is kept. |
-| `main.py sync [@handle ...]` | Sync now rather than waiting for the schedule (every 6h by default). |
-| `main.py videos add URL-or-id ...` | Fetch specific videos or shorts from any channel. |
-| `main.py status` | Transcript counts, queue length, and whether fetching is paused. |
-| `main.py export [dir] [--channel @handle]` | Write transcripts as text files, one folder per channel. |
-| `main.py retry-failed` | Give videos that failed every attempt another set of attempts. |
-| `main.py unblock` | End a block pause early, e.g. after switching proxy. |
+| `channels add @handle ... [--max-videos N] [--max-shorts N]` | Track channels and sync them now. Takes `@handle`, a `UC...` id, or a channel URL. `--max-shorts 0` skips shorts. |
+| `channels list [--all]` | Tracked channels, their limits, and when they last synced. |
+| `channels remove @handle` | Stop syncing a channel. Its data is kept. |
+| `sync [@handle ...]` | Sync now rather than waiting for the schedule (every 6h by default). |
+| `videos add URL-or-id ...` | Fetch specific videos or shorts from any channel. |
+| `status` | Transcript counts, queue length, and whether fetching is paused. |
+| `export [dir] [--channel @handle]` | Write transcripts as text files, one folder per channel. |
+| `retry-failed` | Give videos that failed every attempt another set of attempts. |
+| `unblock` | End a block pause early, e.g. after switching proxy. |
 
-With Docker, run these as `docker compose run --rm cli <command>`.
+Run these as `uv run youtube-summarizer <command>`, or with Docker as
+`docker compose run --rm cli <command>`.
 
 ## How it avoids getting blocked
 

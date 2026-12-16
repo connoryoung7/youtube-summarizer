@@ -12,7 +12,7 @@ class TranscriptStatus(StrEnum):
     PENDING = "pending"  # not fetched yet (may be deferred until transcript_retry_after)
     FETCHED = "fetched"
     UNAVAILABLE = "unavailable"  # YouTube has no usable transcript; won't be retried
-    FAILED = "failed"  # gave up after repeated errors; `main.py retry-failed` re-queues
+    FAILED = "failed"  # gave up after repeated errors; `youtube-summarizer retry-failed` re-queues
 
 
 @dataclass

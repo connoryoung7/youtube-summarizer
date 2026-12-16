@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from rate_limit import CircuitBreaker, Rate, RateLimiter
+from youtube_summarizer.rate_limit import CircuitBreaker, Rate, RateLimiter
 
 # Real time passes between reservations, so expected waits shrink by a few milliseconds.
 TOLERANCE = 0.05

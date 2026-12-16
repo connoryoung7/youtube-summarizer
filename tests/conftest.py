@@ -14,7 +14,7 @@ import psycopg
 import pytest
 import redis
 
-import db
+from youtube_summarizer import db
 
 os.environ.setdefault("YOUTUBE_API_KEY", "test-key")
 

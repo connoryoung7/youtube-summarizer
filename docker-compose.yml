@@ -21,7 +21,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
       # Creates the tables on first start.
-      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - ./src/youtube_summarizer/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
     ports:
       - "5432:5432"
     healthcheck:
@@ -43,23 +43,23 @@ services:
   # Channel syncs and other Data API work.
   worker:
     <<: *app
-    command: celery -A celery_app worker --queues=default --concurrency=2 --loglevel=INFO
+    command: celery -A youtube_summarizer.celery_app worker --queues=default --concurrency=2 --loglevel=INFO
 
   # Transcript downloads. One at a time is plenty: requests are spaced out by the shared
   # rate limiter regardless of how many workers run.
   transcript-worker:
     <<: *app
-    command: celery -A celery_app worker --queues=transcripts --concurrency=1 --loglevel=INFO --hostname=transcripts@%h
+    command: celery -A youtube_summarizer.celery_app worker --queues=transcripts --concurrency=1 --loglevel=INFO --hostname=transcripts@%h
 
   # Schedules channel syncs and the pending-transcript sweep.
   beat:
     <<: *app
-    command: celery -A celery_app beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule
+    command: celery -A youtube_summarizer.celery_app beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule
 
   # For one-off commands: docker compose run --rm cli channels add @handle
   cli:
     <<: *app
-    entrypoint: ["python", "main.py"]
+    entrypoint: ["youtube-summarizer"]
     restart: "no"
     profiles: ["cli"]
 

@@ -2,10 +2,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from models import TranscriptStatus, Video, VideoKind
-from rate_limit import Reservation
-from services import Outcome, TranscriptFetcher
-from transcript_client import (
+from youtube_summarizer.models import TranscriptStatus, Video, VideoKind
+from youtube_summarizer.rate_limit import Reservation
+from youtube_summarizer.services import Outcome, TranscriptFetcher
+from youtube_summarizer.transcript_client import (
     TranscriptBlocked,
     TranscriptResult,
     TranscriptTransientError,

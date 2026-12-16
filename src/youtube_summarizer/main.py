@@ -6,12 +6,11 @@ import re
 import sys
 from pathlib import Path
 
-import db
-import tasks
-from config import get_settings
-from repositories.channel_repo import ChannelRepo
-from repositories.video_repo import VideoRepo
-from youtube_client import YoutubeClient, parse_video_id
+from youtube_summarizer import db, tasks
+from youtube_summarizer.config import get_settings
+from youtube_summarizer.repositories.channel_repo import ChannelRepo
+from youtube_summarizer.repositories.video_repo import VideoRepo
+from youtube_summarizer.youtube_client import YoutubeClient, parse_video_id
 
 
 def cmd_init_db(args: argparse.Namespace) -> int:
@@ -55,7 +54,7 @@ def cmd_channels_add(args: argparse.Namespace) -> int:
 def cmd_channels_list(args: argparse.Namespace) -> int:
     channels = ChannelRepo().list_channels(tracked_only=not args.all)
     if not channels:
-        print("No channels yet. Add some with: main.py channels add @handle")
+        print("No channels yet. Add some with: youtube-summarizer channels add @handle")
     for c in channels:
         synced = c.last_synced_at.strftime("%Y-%m-%d %H:%M UTC") if c.last_synced_at else "never"
         flag = "" if c.tracked else "  [not tracked]"

@@ -5,13 +5,17 @@ import psycopg
 import redis
 from celery.utils.log import get_task_logger
 
-from celery_app import TRANSCRIPT_QUEUE, app, settings
-from rate_limit import CircuitBreaker, Rate, RateLimiter
-from repositories.channel_repo import ChannelRepo
-from repositories.video_repo import VideoRepo
-from services import Ingestor, TranscriptFetcher
-from transcript_client import TranscriptClient
-from youtube_client import YoutubeClient, YoutubeQuotaExceeded, YoutubeTransientError
+from youtube_summarizer.celery_app import TRANSCRIPT_QUEUE, app, settings
+from youtube_summarizer.rate_limit import CircuitBreaker, Rate, RateLimiter
+from youtube_summarizer.repositories.channel_repo import ChannelRepo
+from youtube_summarizer.repositories.video_repo import VideoRepo
+from youtube_summarizer.services import Ingestor, TranscriptFetcher
+from youtube_summarizer.transcript_client import TranscriptClient
+from youtube_summarizer.youtube_client import (
+    YoutubeClient,
+    YoutubeQuotaExceeded,
+    YoutubeTransientError,
+)
 
 logger = get_task_logger(__name__)
 

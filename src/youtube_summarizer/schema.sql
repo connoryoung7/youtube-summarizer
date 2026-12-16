@@ -1,4 +1,4 @@
--- Idempotent: safe to re-run (`uv run main.py init-db`).
+-- Idempotent: safe to re-run (`uv run youtube-summarizer init-db`).
 
 CREATE TABLE IF NOT EXISTS channels (
     id BIGSERIAL PRIMARY KEY,

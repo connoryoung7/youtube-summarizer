@@ -704,7 +704,7 @@ wheels = [
 [[package]]
 name = "youtube-summarizer"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "celery", extra = ["redis"] },
     { name = "psycopg", extra = ["binary"] },

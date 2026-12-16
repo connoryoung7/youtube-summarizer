@@ -2,7 +2,7 @@ from pathlib import Path
 
 import psycopg
 
-from config import get_settings
+from youtube_summarizer.config import get_settings
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 

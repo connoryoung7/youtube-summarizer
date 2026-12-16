@@ -1,7 +1,7 @@
 from celery import Celery
 from kombu import Queue
 
-from config import get_settings
+from youtube_summarizer.config import get_settings
 
 DEFAULT_QUEUE = "default"
 # Transcript fetches get their own queue so their worker can run at concurrency 1: the
@@ -11,7 +11,7 @@ TRANSCRIPT_QUEUE = "transcripts"
 
 settings = get_settings()
 
-app = Celery("youtube_summarizer", broker=settings.redis_url, include=["tasks"])
+app = Celery("youtube_summarizer", broker=settings.redis_url, include=["youtube_summarizer.tasks"])
 app.conf.update(
     task_default_queue=DEFAULT_QUEUE,
     # Each queue needs its own routing key: Celery gives a Queue declared without one the
@@ -20,7 +20,7 @@ app.conf.update(
         Queue(DEFAULT_QUEUE, routing_key=DEFAULT_QUEUE),
         Queue(TRANSCRIPT_QUEUE, routing_key=TRANSCRIPT_QUEUE),
     ),
-    task_routes={"tasks.fetch_transcript": {"queue": TRANSCRIPT_QUEUE}},
+    task_routes={"youtube_summarizer.tasks.fetch_transcript": {"queue": TRANSCRIPT_QUEUE}},
     # Take one task at a time and acknowledge it only once it's done, so tasks held by a
     # worker that dies go back on the queue instead of being lost.
     worker_prefetch_multiplier=1,
@@ -34,11 +34,11 @@ app.conf.update(
     timezone="UTC",
     beat_schedule={
         "sync-all-channels": {
-            "task": "tasks.sync_all_channels",
+            "task": "youtube_summarizer.tasks.sync_all_channels",
             "schedule": settings.sync_interval_minutes * 60,
         },
         "enqueue-pending-transcripts": {
-            "task": "tasks.enqueue_pending_transcripts",
+            "task": "youtube_summarizer.tasks.enqueue_pending_transcripts",
             "schedule": settings.pending_sweep_interval_minutes * 60,
         },
     },

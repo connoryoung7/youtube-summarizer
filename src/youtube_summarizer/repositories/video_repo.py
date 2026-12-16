@@ -5,10 +5,10 @@ import psycopg
 from psycopg.rows import class_row, dict_row
 from psycopg.types.json import Jsonb
 
-import db
-from models import TranscriptStatus, Video, VideoKind
-from transcript_client import TranscriptResult
-from youtube_client import VideoDto
+from youtube_summarizer import db
+from youtube_summarizer.models import TranscriptStatus, Video, VideoKind
+from youtube_summarizer.transcript_client import TranscriptResult
+from youtube_summarizer.youtube_client import VideoDto
 
 _OLDEST = datetime.min.replace(tzinfo=UTC)
 

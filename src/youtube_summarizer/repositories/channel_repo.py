@@ -3,9 +3,9 @@ from collections.abc import Callable
 import psycopg
 from psycopg.rows import class_row
 
-import db
-from models import Channel
-from youtube_client import ChannelDto, parse_channel_ref
+from youtube_summarizer import db
+from youtube_summarizer.models import Channel
+from youtube_summarizer.youtube_client import ChannelDto, parse_channel_ref
 
 _COLUMNS = "id, youtube_channel_id, handle, name, tracked, max_videos, max_shorts, last_synced_at"
 

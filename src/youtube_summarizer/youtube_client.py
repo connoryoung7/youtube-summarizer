@@ -11,8 +11,8 @@ import requests
 from pyyoutube import Api, PyYouTubeException
 from pyyoutube.error import ErrorCode
 
-from models import VideoKind
-from rate_limit import RateLimiter
+from youtube_summarizer.models import VideoKind
+from youtube_summarizer.rate_limit import RateLimiter
 
 _VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 _CHANNEL_ID_RE = re.compile(r"UC[A-Za-z0-9_-]{22}")

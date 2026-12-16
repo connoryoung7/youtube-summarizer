@@ -1,7 +1,7 @@
 import pytest
 
-from rate_limit import Rate
-from youtube_client import parse_channel_ref, parse_duration, parse_video_id
+from youtube_summarizer.rate_limit import Rate
+from youtube_summarizer.youtube_client import parse_channel_ref, parse_duration, parse_video_id
 
 
 @pytest.mark.parametrize(

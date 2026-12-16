@@ -6,17 +6,17 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
-from models import Channel, TranscriptStatus, Video, VideoKind
-from rate_limit import CircuitBreaker, RateLimiter
-from repositories.channel_repo import ChannelRepo
-from repositories.video_repo import VideoRepo
-from transcript_client import (
+from youtube_summarizer.models import Channel, TranscriptStatus, Video, VideoKind
+from youtube_summarizer.rate_limit import CircuitBreaker, RateLimiter
+from youtube_summarizer.repositories.channel_repo import ChannelRepo
+from youtube_summarizer.repositories.video_repo import VideoRepo
+from youtube_summarizer.transcript_client import (
     TranscriptBlocked,
     TranscriptClient,
     TranscriptTransientError,
     TranscriptUnavailable,
 )
-from youtube_client import VideoDto, YoutubeClient
+from youtube_summarizer.youtube_client import VideoDto, YoutubeClient
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +156,7 @@ class TranscriptFetcher:
 
     def _wait_out_block(self, youtube_video_id: str) -> Outcome:
         # No retry time of its own: the breaker alone holds the pause, so ending it early
-        # (`main.py unblock`) releases every waiting video at once.
+        # (`youtube-summarizer unblock`) releases every waiting video at once.
         self._videos.defer(youtube_video_id, None)
         return Outcome.DEFERRED
 
