@@ -27,6 +27,11 @@ app.conf.update(
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     task_ignore_result=True,
+    # Task events are what Flower displays. Workers report each task as it's received,
+    # started and finished; the sender reports it as sent, so tasks still waiting in a
+    # queue show up too. With no Flower listening, the events are simply dropped.
+    worker_send_task_events=True,
+    task_send_sent_event=True,
     broker_connection_retry_on_startup=True,
     # Unacknowledged tasks are redelivered after this long, so it must exceed the
     # longest task plus any retry countdown.

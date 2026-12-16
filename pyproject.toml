@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "celery[redis]>=5.5",
+    "flower>=2.2.0",
     "psycopg[binary]>=3.2",
     "pydantic>=2.11.7",
     "pydantic-settings>=2.10",

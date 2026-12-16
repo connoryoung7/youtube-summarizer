@@ -8,7 +8,7 @@ and transcript requests are rate limited across all workers so YouTube doesn't b
 
 ```sh
 cp .env.example .env            # then set YOUTUBE_API_KEY
-docker compose up -d --build    # postgres, redis, two workers and the scheduler
+docker compose up -d --build    # postgres, redis, two workers, the scheduler and Flower
 
 docker compose run --rm cli channels add @thatpickleballguy @Richard_pickleball \
     @Ryanfupickleball @pickleballplaybook @johncincolapickleball
@@ -26,7 +26,30 @@ uv run youtube-summarizer init-db
 uv run celery -A youtube_summarizer.celery_app worker --queues=default --concurrency=2 --loglevel=INFO
 uv run celery -A youtube_summarizer.celery_app worker --queues=transcripts --concurrency=1 --loglevel=INFO --hostname=transcripts@%h
 uv run celery -A youtube_summarizer.celery_app beat --loglevel=INFO
+uv run celery -A youtube_summarizer.celery_app flower \
+    --tasks_columns=name,args,state,result,received,runtime,worker
 ```
+
+## Monitoring with Flower
+
+[Flower](https://flower.readthedocs.io/) shows the job queue live at
+<http://localhost:5555>:
+
+- **Tasks** lists each task with its arguments and result. For `fetch_transcript` the
+  argument is the video id and the result is the outcome: `fetched`, `unavailable`,
+  `deferred`, `blocked`, `failed` or `skipped`. A deferred video still shows as
+  `SUCCESS`, because the task itself finished; the video stays pending and is retried later.
+- **Broker** shows how many tasks are waiting in the `default` and `transcripts` queues.
+  A queue is listed only while a worker is consuming it; `status` always shows the
+  transcript backlog.
+- **Workers** shows each worker's queues, concurrency and the tasks it's running.
+
+Flower keeps its task history in memory, so a restart clears it. Postgres remains the
+record of every video's transcript state, which `status` summarizes.
+
+Flower can also revoke tasks and shut workers down, so Docker publishes it on localhost
+only. To add a password, set `FLOWER_BASIC_AUTH=user:password` in `.env` for Docker, or
+pass `--basic_auth=user:password` when running it on the host.
 
 ## Commands
 
