@@ -6,7 +6,7 @@ import redis
 from celery.utils.log import get_task_logger
 
 from youtube_summarizer.celery_app import TRANSCRIPT_QUEUE, app, settings
-from youtube_summarizer.rate_limit import CircuitBreaker, Rate, RateLimiter
+from youtube_summarizer.rate_limit import CircuitBreaker, DataCap, Rate, RateLimiter
 from youtube_summarizer.repositories.channel_repo import ChannelRepo
 from youtube_summarizer.repositories.video_repo import VideoRepo
 from youtube_summarizer.services import Ingestor, TranscriptFetcher
@@ -48,6 +48,13 @@ def transcript_breaker() -> CircuitBreaker:
 
 
 @cache
+def proxy_data_cap() -> DataCap | None:
+    if settings.transcript_proxy_data_cap_mb is None:
+        return None
+    return DataCap(_redis(), "proxy", int(settings.transcript_proxy_data_cap_mb * 1_000_000))
+
+
+@cache
 def _ingestor() -> Ingestor:
     limiter = RateLimiter(_redis(), "youtube_api", Rate.parse(settings.youtube_api_rate_limit))
     youtube = YoutubeClient(settings.youtube_api_key.get_secret_value(), limiter=limiter)
@@ -63,9 +70,19 @@ def _fetcher() -> TranscriptFetcher:
         jitter_seconds=settings.transcript_jitter_seconds,
         max_wait_seconds=MAX_SLOT_WAIT_SECONDS,
     )
-    client = TranscriptClient(settings.languages, proxy_url=settings.transcript_proxy_url)
+    client = TranscriptClient(
+        settings.languages,
+        proxy_url=settings.transcript_proxy_url,
+        rotating=settings.transcript_proxy_rotating,
+        data_cap=proxy_data_cap(),
+    )
     return TranscriptFetcher(
-        VideoRepo(), client, limiter, transcript_breaker(), settings.transcript_max_attempts
+        VideoRepo(),
+        client,
+        limiter,
+        transcript_breaker(),
+        settings.transcript_max_attempts,
+        data_cap=proxy_data_cap(),
     )
 
 
@@ -77,6 +94,9 @@ def enqueue_transcripts(youtube_video_ids: list[str] | None = None, limit: int |
     """Queue fetches for pending videos that are due (all of them, or just those ids).
     Nothing is queued while fetching is paused; the sweep catches up once it resumes."""
     if transcript_breaker().is_open():
+        return 0
+    cap = proxy_data_cap()
+    if cap is not None and cap.is_reached():
         return 0
     claimed = VideoRepo().claim_due_transcripts(
         STALE_ENQUEUE_AFTER, limit=limit, youtube_video_ids=youtube_video_ids

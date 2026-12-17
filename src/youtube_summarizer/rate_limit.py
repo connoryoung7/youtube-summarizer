@@ -1,4 +1,5 @@
-"""Distributed rate limiting and block protection, shared by every worker through Redis.
+"""Distributed rate limiting, block protection and data caps, shared by every worker through
+Redis.
 
 Celery's built-in ``rate_limit`` task option is enforced per worker process, so running
 more workers would multiply the request rate. These primitives keep the limit global.
@@ -9,6 +10,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 
 import redis
 
@@ -153,3 +155,49 @@ class CircuitBreaker:
 
     def reset(self) -> None:
         self._client.delete(self._open_key, self._strikes_key)
+
+
+class DataCap:
+    """A ceiling on the bytes a class of requests may transfer over any 30 days.
+
+    Usage is counted in daily buckets (UTC, by Redis's clock). A window covers 31 of them, so
+    a 30-day billing period lies inside one window whatever hour it starts, and its usage
+    stays under the cap. Callers check before each request, so the cap can be overshot by at
+    most one request per worker in flight.
+    """
+
+    WINDOW_DAYS = 31
+
+    def __init__(
+        self,
+        client: redis.Redis,
+        name: str,
+        cap_bytes: int,
+        today: Callable[[], date] | None = None,
+    ):
+        self._client = client
+        self._prefix = f"yts:datacap:{name}:"
+        self.cap_bytes = cap_bytes
+        self._today = today or self._redis_today
+
+    def _redis_today(self) -> date:
+        seconds, _ = self._client.time()
+        return datetime.fromtimestamp(seconds, UTC).date()
+
+    def _key(self, day: date) -> str:
+        return f"{self._prefix}{day.isoformat()}"
+
+    def used_bytes(self) -> int:
+        today = self._today()
+        days = [today - timedelta(days=n) for n in range(self.WINDOW_DAYS)]
+        return sum(int(v) for v in self._client.mget([self._key(d) for d in days]) if v)
+
+    def is_reached(self) -> bool:
+        return self.used_bytes() >= self.cap_bytes
+
+    def record(self, nbytes: int) -> None:
+        key = self._key(self._today())
+        pipe = self._client.pipeline()
+        pipe.incrby(key, nbytes)
+        pipe.expire(key, (self.WINDOW_DAYS + 1) * 86400)
+        pipe.execute()

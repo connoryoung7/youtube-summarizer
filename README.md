@@ -37,7 +37,7 @@ uv run celery -A youtube_summarizer.celery_app beat --loglevel=INFO
 | `channels remove @handle` | Stop syncing a channel. Its data is kept. |
 | `sync [@handle ...]` | Sync now rather than waiting for the schedule (every 6h by default). |
 | `videos add URL-or-id ...` | Fetch specific videos or shorts from any channel. |
-| `status` | Transcript counts, queue length, and whether fetching is paused. |
+| `status` | Transcript counts, queue length, whether fetching is paused, and proxy data used. |
 | `export [dir] [--channel @handle]` | Write transcripts as text files, one folder per channel. |
 | `retry-failed` | Give videos that failed every attempt another set of attempts. |
 | `unblock` | End a block pause early, e.g. after switching proxy. |
@@ -71,8 +71,29 @@ are the requests that get IPs blocked, so they're handled carefully:
   before it's marked `unavailable`.
 
 Rate limiting helps on home and office connections. **Cloud server IPs (AWS, GCP, Azure,
-...) are often blocked outright, however slowly you go.** If you deploy to one, set
-`TRANSCRIPT_PROXY_URL` to a rotating residential proxy.
+...) are often blocked outright, however slowly you go.** If you deploy to one, send
+transcript requests through a rotating residential proxy. Datacenter proxies are blocked
+just like cloud IPs.
+
+```sh
+# Webshare's rotating endpoint: your proxy username with -rotate on the end
+TRANSCRIPT_PROXY_URL=http://USERNAME-rotate:PASSWORD@p.webshare.io:80
+TRANSCRIPT_PROXY_ROTATING=true
+TRANSCRIPT_PROXY_DATA_CAP_MB=900                          # e.g. for a 1 GB plan
+```
+
+- **`TRANSCRIPT_PROXY_ROTATING=true`** opens a new connection for every request, so each
+  request gets a new IP. A blocked fetch is retried up to 3 times through fresh IPs, and
+  only a fetch blocked every time pauses transcript fetching.
+- **`TRANSCRIPT_PROXY_DATA_CAP_MB`** is a hard limit on proxy data over any 30 days, so a
+  plan priced by the GB can't run over. Every proxied request is counted in Redis, and once
+  the limit is reached no further request is sent. Videos stay `pending` and are fetched
+  again once older usage ages out of the 30 days. `status` shows usage so far.
+  - The count includes TLS and proxy overhead and errs high; it was about 3–5% above the
+    traffic a local test proxy actually carried.
+  - Each worker can overshoot by the request it has in flight, at most about 0.4 MB.
+
+A transcript fetch moves about 0.4 MB, so 1 GB covers roughly 2,500 fetches.
 
 ## Where things are stored
 
