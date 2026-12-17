@@ -56,6 +56,20 @@ services:
     <<: *app
     command: celery -A youtube_summarizer.celery_app beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule
 
+  # Dashboard for the queues, workers and tasks: http://localhost:5555
+  # Published on localhost only, since Flower can also revoke tasks and shut workers down.
+  # Set FLOWER_BASIC_AUTH=user:password in .env before exposing it any further.
+  flower:
+    <<: *app
+    command: >-
+      celery -A youtube_summarizer.celery_app flower --port=5555
+      --tasks_columns=name,args,state,result,received,runtime,worker
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5555:5555"
+
   # For one-off commands: docker compose run --rm cli channels add @handle
   cli:
     <<: *app
