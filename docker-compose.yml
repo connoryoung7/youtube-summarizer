@@ -22,8 +22,11 @@ services:
       - postgres-data:/var/lib/postgresql/data
       # Creates the tables on first start.
       - ./src/youtube_summarizer/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    # Published on localhost only, for running the app on the host. The containers reach
+    # Postgres and Redis over the compose network. Docker's port rules bypass host firewalls
+    # such as ufw, so publishing on every interface would put them on the internet.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d youtube"]
       interval: 5s
@@ -33,8 +36,8 @@ services:
     image: redis:7-alpine
     volumes:
       - redis-data:/data
-    ports:
-      - "6379:6379"
+    ports:  # localhost only, as for postgres above
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

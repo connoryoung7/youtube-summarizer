@@ -18,7 +18,9 @@ docker compose logs -f transcript-worker
 
 ## Running on the host
 
-Needs Postgres and Redis running locally (the URLs in `.env`).
+Needs Postgres and Redis running locally (the URLs in `.env`). The ones from
+`docker compose up -d postgres redis` work: Docker publishes them on localhost only, so
+nothing outside the machine can connect to them.
 
 ```sh
 uv sync
@@ -50,6 +52,14 @@ record of every video's transcript state, which `status` summarizes.
 Flower can also revoke tasks and shut workers down, so Docker publishes it on localhost
 only. To add a password, set `FLOWER_BASIC_AUTH=user:password` in `.env` for Docker, or
 pass `--basic_auth=user:password` when running it on the host.
+
+To open it from another machine, forward the port instead of publishing it more widely:
+
+- **Tailscale** on the server: `tailscale serve --bg 5555` serves it to your tailnet only,
+  at `https://<server>.<tailnet>.ts.net`, and keeps doing so after reboots. Your tailnet
+  needs HTTPS certificates turned on; the command offers to do that. Stop it with
+  `tailscale serve --https=443 off`.
+- **SSH**: `ssh -L 5555:localhost:5555 you@server`, then open <http://localhost:5555>.
 
 ## Commands
 
