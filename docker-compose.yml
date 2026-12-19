@@ -73,6 +73,22 @@ services:
     ports:
       - "127.0.0.1:5555:5555"
 
+  # Read-only HTTP API over fetched transcripts, for other applications: docs at
+  # http://localhost:8000/docs. It has no authentication, so it's published on localhost
+  # only. Other compose projects reach it over the shared network below.
+  api:
+    <<: *app
+    command: uvicorn youtube_summarizer.api:app --host 0.0.0.0 --port 8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      default:
+      transcripts-api:
+        aliases: [youtube-summarizer-api]
+
   # For one-off commands: docker compose run --rm cli channels add @handle
   cli:
     <<: *app
@@ -83,3 +99,11 @@ services:
 volumes:
   postgres-data:
   redis-data:
+
+networks:
+  # Only the API joins this network, so other projects that join it reach the API as
+  # http://youtube-summarizer-api:8000 and can't reach Postgres or Redis. To join from
+  # another compose file, declare it there with `name: youtube-summarizer-api` and
+  # `external: true`.
+  transcripts-api:
+    name: youtube-summarizer-api

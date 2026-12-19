@@ -3,12 +3,13 @@
 Pulls the newest videos and shorts from the YouTube channels you track, or specific videos
 you name, and downloads their transcripts into Postgres. The work runs on a Celery queue,
 and transcript requests are rate limited across all workers so YouTube doesn't block you.
+Other applications read the transcripts through a read-only HTTP API.
 
 ## Quick start (Docker)
 
 ```sh
 cp .env.example .env            # then set YOUTUBE_API_KEY
-docker compose up -d --build    # postgres, redis, two workers, the scheduler and Flower
+docker compose up -d --build    # postgres, redis, two workers, the scheduler, Flower, the API
 
 docker compose run --rm cli channels add @thatpickleballguy @Richard_pickleball \
     @Ryanfupickleball @pickleballplaybook @johncincolapickleball
@@ -30,7 +31,11 @@ uv run celery -A youtube_summarizer.celery_app worker --queues=transcripts --con
 uv run celery -A youtube_summarizer.celery_app beat --loglevel=INFO
 uv run celery -A youtube_summarizer.celery_app flower \
     --tasks_columns=name,args,state,result,received,runtime,worker
+uv run uvicorn youtube_summarizer.api:app --port 8000
 ```
+
+`init-db` is safe to re-run, and adds any index a newer version needs to an existing
+database.
 
 ## Monitoring with Flower
 
@@ -60,6 +65,47 @@ To open it from another machine, forward the port instead of publishing it more 
   needs HTTPS certificates turned on; the command offers to do that. Stop it with
   `tailscale serve --https=443 off`.
 - **SSH**: `ssh -L 5555:localhost:5555 you@server`, then open <http://localhost:5555>.
+
+## Reading transcripts over HTTP
+
+Other applications read transcripts through a read-only API, not the database:
+`GET /v1/transcripts` at <http://localhost:8000>, documented at
+<http://localhost:8000/docs>.
+
+```sh
+curl 'http://localhost:8000/v1/transcripts?limit=50'
+curl 'http://localhost:8000/v1/transcripts?after=<next_cursor>'
+```
+
+- **Order.** Each page holds fetched transcripts in the order they were saved, oldest
+  first, along with their video's and channel's metadata. Each transcript includes its
+  timed `segments`.
+- **Staying in sync.** Store the last `next_cursor` and poll with it. Only transcripts
+  saved since then come back, and when nothing is new the cursor doesn't change.
+  `has_more` means the next page is ready now.
+- **Re-fetched transcripts come back again,** for example when a creator's captions
+  replace auto-generated ones. Replace what you hold for that video; don't append to it.
+- **Nothing is skipped.** A transcript is served about a minute after it's saved, so one
+  whose save commits late can't land behind a cursor already handed out.
+
+`openapi.json` is the contract. A test fails whenever the API stops matching it.
+Changes that add fields are backward compatible; regenerate the file with
+`UPDATE_OPENAPI_SNAPSHOT=1 uv run pytest tests/test_api.py`. Renaming or removing a field
+breaks clients, so it belongs under `/v2`.
+
+The API has no authentication, so Docker publishes it on localhost only. Another compose
+project reaches it over the `youtube-summarizer-api` network, at
+`http://youtube-summarizer-api:8000`. Only the API is on that network, so Postgres and
+Redis stay out of reach:
+
+```yaml
+services:
+  your-service:
+    networks: [default, youtube-summarizer-api]
+networks:
+  youtube-summarizer-api:
+    external: true
+```
 
 ## Commands
 

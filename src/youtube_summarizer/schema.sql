@@ -50,3 +50,6 @@ CREATE TABLE IF NOT EXISTS transcripts (
     segments JSONB NOT NULL,        -- [{"text", "start", "duration"}, ...], times in seconds
     fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- The HTTP API pages through transcripts in the order they were saved.
+CREATE INDEX IF NOT EXISTS transcripts_fetched_idx ON transcripts (fetched_at, video_id);

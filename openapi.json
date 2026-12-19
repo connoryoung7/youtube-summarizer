@@ -1,0 +1,338 @@
+{
+  "components": {
+    "schemas": {
+      "Channel": {
+        "properties": {
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "@thatpickleballguy"
+            ],
+            "title": "Handle"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "youtube_channel_id": {
+            "examples": [
+              "UCuHP7q94VYp-9W19pk8cjjw"
+            ],
+            "title": "Youtube Channel Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "youtube_channel_id",
+          "handle",
+          "name"
+        ],
+        "title": "Channel",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Segment": {
+        "properties": {
+          "duration": {
+            "description": "Seconds.",
+            "title": "Duration",
+            "type": "number"
+          },
+          "start": {
+            "description": "Seconds from the start of the video.",
+            "title": "Start",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "start",
+          "duration"
+        ],
+        "title": "Segment",
+        "type": "object"
+      },
+      "Transcript": {
+        "properties": {
+          "fetched_at": {
+            "description": "When this transcript was last saved. A re-fetched transcript is served again, with a later fetched_at.",
+            "format": "date-time",
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "is_generated": {
+            "description": "Machine-made captions, rather than captions the creator provided.",
+            "title": "Is Generated",
+            "type": "boolean"
+          },
+          "language": {
+            "examples": [
+              "English (auto-generated)"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "language_code": {
+            "examples": [
+              "en"
+            ],
+            "title": "Language Code",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "language_code",
+          "language",
+          "is_generated",
+          "fetched_at",
+          "segments"
+        ],
+        "title": "Transcript",
+        "type": "object"
+      },
+      "TranscriptPage": {
+        "properties": {
+          "has_more": {
+            "description": "More transcripts are ready now: request the next page straight away.",
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VideoTranscript"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` to get the transcripts saved after this page. When there's nothing new it stays the same, so store it and poll with it later. Null only when no transcript has been served yet.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more"
+        ],
+        "title": "TranscriptPage",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VideoKind": {
+        "enum": [
+          "video",
+          "short"
+        ],
+        "title": "VideoKind",
+        "type": "string"
+      },
+      "VideoTranscript": {
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VideoKind"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "transcript": {
+            "$ref": "#/components/schemas/Transcript"
+          },
+          "youtube_video_id": {
+            "examples": [
+              "dQw4w9WgXcQ"
+            ],
+            "title": "Youtube Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "youtube_video_id",
+          "kind",
+          "title",
+          "published_at",
+          "duration_seconds",
+          "channel",
+          "transcript"
+        ],
+        "title": "VideoTranscript",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Read-only access to the transcripts this service has fetched.",
+    "title": "youtube-summarizer",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/transcripts": {
+      "get": {
+        "description": "Fetched transcripts in the order they were saved, oldest first, with their video's\nmetadata.\n\nTo stay in sync, keep the last `next_cursor` and poll with it. Each page carries only\ntranscripts saved since, including ones fetched again (for instance when a creator's\ncaptions replace auto-generated ones), so a consumer should replace what it holds for\na video rather than add to it. A transcript is served about a minute after it is saved.",
+        "operationId": "list_transcripts_v1_transcripts_get",
+        "parameters": [
+          {
+            "description": "A `next_cursor` from an earlier page. Omit to start from the first.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `next_cursor` from an earlier page. Omit to start from the first.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "`after` is not a cursor this API issued."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Transcripts"
+      }
+    }
+  }
+}
