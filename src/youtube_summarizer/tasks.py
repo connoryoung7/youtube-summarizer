@@ -11,6 +11,7 @@ from youtube_summarizer.repositories.channel_repo import ChannelRepo
 from youtube_summarizer.repositories.video_repo import VideoRepo
 from youtube_summarizer.services import Ingestor, TranscriptFetcher
 from youtube_summarizer.transcript_client import TranscriptClient
+from youtube_summarizer.transcription import TranscriptionProvider
 from youtube_summarizer.youtube_client import (
     YoutubeClient,
     YoutubeQuotaExceeded,
@@ -61,6 +62,16 @@ def _ingestor() -> Ingestor:
     return Ingestor(youtube, ChannelRepo(), VideoRepo())
 
 
+def _transcription_provider() -> TranscriptionProvider:
+    """Where transcripts come from. Swap the implementation here."""
+    return TranscriptClient(
+        settings.languages,
+        proxy_url=settings.transcript_proxy_url,
+        rotating=settings.transcript_proxy_rotating,
+        data_cap=proxy_data_cap(),
+    )
+
+
 @cache
 def _fetcher() -> TranscriptFetcher:
     limiter = RateLimiter(
@@ -70,15 +81,9 @@ def _fetcher() -> TranscriptFetcher:
         jitter_seconds=settings.transcript_jitter_seconds,
         max_wait_seconds=MAX_SLOT_WAIT_SECONDS,
     )
-    client = TranscriptClient(
-        settings.languages,
-        proxy_url=settings.transcript_proxy_url,
-        rotating=settings.transcript_proxy_rotating,
-        data_cap=proxy_data_cap(),
-    )
     return TranscriptFetcher(
         VideoRepo(),
-        client,
+        _transcription_provider(),
         limiter,
         transcript_breaker(),
         settings.transcript_max_attempts,

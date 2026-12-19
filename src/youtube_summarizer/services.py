@@ -10,10 +10,10 @@ from youtube_summarizer.models import Channel, TranscriptStatus, Video, VideoKin
 from youtube_summarizer.rate_limit import CircuitBreaker, DataCap, RateLimiter
 from youtube_summarizer.repositories.channel_repo import ChannelRepo
 from youtube_summarizer.repositories.video_repo import VideoRepo
-from youtube_summarizer.transcript_client import (
+from youtube_summarizer.transcription import (
     TranscriptBlocked,
-    TranscriptClient,
     TranscriptDataCapReached,
+    TranscriptionProvider,
     TranscriptTransientError,
     TranscriptUnavailable,
 )
@@ -98,7 +98,7 @@ class TranscriptFetcher:
     def __init__(
         self,
         videos: VideoRepo,
-        client: TranscriptClient,
+        provider: TranscriptionProvider,
         limiter: RateLimiter,
         breaker: CircuitBreaker,
         max_attempts: int,
@@ -106,7 +106,7 @@ class TranscriptFetcher:
         data_cap: DataCap | None = None,
     ):
         self._videos = videos
-        self._client = client
+        self._provider = provider
         self._limiter = limiter
         self._breaker = breaker
         self._max_attempts = max_attempts
@@ -119,8 +119,8 @@ class TranscriptFetcher:
             return Outcome.SKIPPED
         if self._breaker.is_open():
             return self._wait_out_block(youtube_video_id)
-        # The client enforces the cap on every request; checking here as well spares a task
-        # that can't fetch anything from waiting for a rate-limit slot first.
+        # A proxied provider enforces the cap on every request; checking here as well spares
+        # a task that can't fetch anything from waiting for a rate-limit slot first.
         if self._data_cap is not None and self._data_cap.is_reached():
             return self._wait_out_data_cap(youtube_video_id)
 
@@ -135,7 +135,7 @@ class TranscriptFetcher:
             return self._wait_out_block(youtube_video_id)
 
         try:
-            result = self._client.fetch(youtube_video_id)
+            result = self._provider.fetch(youtube_video_id)
         except TranscriptBlocked as e:
             cooldown = self._breaker.trip(str(e))
             logger.warning(

@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from youtube_summarizer import db
 from youtube_summarizer.models import TranscriptStatus, Video, VideoKind
-from youtube_summarizer.transcript_client import TranscriptResult
+from youtube_summarizer.transcription import TranscriptResult
 from youtube_summarizer.youtube_client import VideoDto
 
 _OLDEST = datetime.min.replace(tzinfo=UTC)
