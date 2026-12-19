@@ -1,9 +1,10 @@
 import threading
 import time
+from datetime import date
 
 import pytest
 
-from youtube_summarizer.rate_limit import CircuitBreaker, Rate, RateLimiter
+from youtube_summarizer.rate_limit import CircuitBreaker, DataCap, Rate, RateLimiter
 
 # Real time passes between reservations, so expected waits shrink by a few milliseconds.
 TOLERANCE = 0.05
@@ -123,3 +124,46 @@ def test_breaker_reset_clears_everything(breaker):
     breaker.reset()
     assert not breaker.is_open()
     assert breaker.strikes() == 0
+
+
+@pytest.fixture
+def make_cap(redis_client, unique_name):
+    def _make(cap_bytes: int, today=None) -> DataCap:
+        return DataCap(redis_client, unique_name, cap_bytes, today=today)
+
+    yield _make
+    # Usage keys live for a month, so don't leave them behind on a shared Redis.
+    for key in redis_client.scan_iter(f"yts:datacap:{unique_name}:*"):
+        redis_client.delete(key)
+
+
+def test_data_cap_adds_up_usage_until_reached(make_cap):
+    cap = make_cap(1000)  # buckets by Redis's own clock
+    cap.record(400)
+    assert cap.used_bytes() == 400
+    assert not cap.is_reached()
+    cap.record(600)
+    assert cap.used_bytes() == 1000
+    assert cap.is_reached()
+
+
+def test_data_cap_window_covers_any_30_day_period(make_cap):
+    clock = {"today": date(2026, 12, 1)}
+    cap = make_cap(1000, today=lambda: clock["today"])
+    cap.record(1000)
+    clock["today"] = date(2026, 12, 31)  # a billing period that began late on Dec 1 runs to here
+    assert cap.is_reached()
+    clock["today"] = date(2027, 1, 1)
+    assert cap.used_bytes() == 0
+    assert not cap.is_reached()
+
+
+def test_data_cap_sums_usage_across_days(make_cap):
+    clock = {"today": date(2026, 12, 1)}
+    cap = make_cap(1000, today=lambda: clock["today"])
+    for day in (1, 10, 20):
+        clock["today"] = date(2026, 12, day)
+        cap.record(300)
+    assert cap.used_bytes() == 900
+    clock["today"] = date(2027, 1, 2)  # the Dec 1 usage has aged out
+    assert cap.used_bytes() == 600

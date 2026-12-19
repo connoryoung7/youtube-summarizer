@@ -117,14 +117,27 @@ def cmd_status(args: argparse.Namespace) -> int:
     for status in ("pending", "fetched", "unavailable", "failed"):
         print(f"  {status:<12} {counts.get(status, 0)}")
     print(f"Transcript tasks in queue: {tasks.transcript_queue_length()}")
+    cap = tasks.proxy_data_cap()
+    used = cap.used_bytes() if cap is not None else 0
+    cap_reached = cap is not None and used >= cap.cap_bytes
     breaker = tasks.transcript_breaker()
     if breaker.is_open():
         print(
             f"Transcript fetching PAUSED for {breaker.remaining_seconds() / 60:.0f} more minutes "
             f"(blocks in the last 24h: {breaker.strikes()}). Reason: {breaker.reason()}"
         )
-    else:
+    if cap_reached:
+        print(
+            "Transcript fetching PAUSED: the proxy data cap is reached. It resumes as older "
+            "usage ages out, or raise TRANSCRIPT_PROXY_DATA_CAP_MB and restart the workers."
+        )
+    if not breaker.is_open() and not cap_reached:
         print(f"Transcript fetching active (blocks in the last 24h: {breaker.strikes()})")
+    if cap is not None:
+        print(
+            f"Proxy data in the last 30 days: {used / 1e6:.1f} MB of {cap.cap_bytes / 1e6:g} MB "
+            f"({used / cap.cap_bytes:.0%})"
+        )
     return 0
 
 

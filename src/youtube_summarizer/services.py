@@ -7,12 +7,13 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from youtube_summarizer.models import Channel, TranscriptStatus, Video, VideoKind
-from youtube_summarizer.rate_limit import CircuitBreaker, RateLimiter
+from youtube_summarizer.rate_limit import CircuitBreaker, DataCap, RateLimiter
 from youtube_summarizer.repositories.channel_repo import ChannelRepo
 from youtube_summarizer.repositories.video_repo import VideoRepo
 from youtube_summarizer.transcript_client import (
     TranscriptBlocked,
     TranscriptClient,
+    TranscriptDataCapReached,
     TranscriptTransientError,
     TranscriptUnavailable,
 )
@@ -102,6 +103,7 @@ class TranscriptFetcher:
         breaker: CircuitBreaker,
         max_attempts: int,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        data_cap: DataCap | None = None,
     ):
         self._videos = videos
         self._client = client
@@ -109,6 +111,7 @@ class TranscriptFetcher:
         self._breaker = breaker
         self._max_attempts = max_attempts
         self._now = now
+        self._data_cap = data_cap
 
     def process(self, youtube_video_id: str) -> Outcome:
         video = self._videos.get(youtube_video_id)
@@ -116,6 +119,10 @@ class TranscriptFetcher:
             return Outcome.SKIPPED
         if self._breaker.is_open():
             return self._wait_out_block(youtube_video_id)
+        # The client enforces the cap on every request; checking here as well spares a task
+        # that can't fetch anything from waiting for a rate-limit slot first.
+        if self._data_cap is not None and self._data_cap.is_reached():
+            return self._wait_out_data_cap(youtube_video_id)
 
         reservation = self._limiter.acquire()
         if not reservation.granted:  # too many workers ahead in line; come back later
@@ -140,6 +147,8 @@ class TranscriptFetcher:
                 youtube_video_id, None, f"Blocked by YouTube; waiting out the pause. {e}"
             )
             return Outcome.BLOCKED
+        except TranscriptDataCapReached:
+            return self._wait_out_data_cap(youtube_video_id)
         except TranscriptUnavailable as e:
             return self._handle_unavailable(video, str(e))
         except TranscriptTransientError as e:
@@ -158,6 +167,14 @@ class TranscriptFetcher:
         # No retry time of its own: the breaker alone holds the pause, so ending it early
         # (`youtube-summarizer unblock`) releases every waiting video at once.
         self._videos.defer(youtube_video_id, None)
+        return Outcome.DEFERRED
+
+    def _wait_out_data_cap(self, youtube_video_id: str) -> Outcome:
+        # Like a block: the sweep queues the video again once usage is back under the cap.
+        logger.warning("Proxy data cap reached; leaving %s pending", youtube_video_id)
+        self._videos.defer(
+            youtube_video_id, None, "Proxy data cap reached; waiting for usage to fall under it."
+        )
         return Outcome.DEFERRED
 
     def _handle_unavailable(self, video: Video, error: str) -> Outcome:

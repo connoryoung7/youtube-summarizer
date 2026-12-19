@@ -7,6 +7,7 @@ from youtube_summarizer.rate_limit import Reservation
 from youtube_summarizer.services import Outcome, TranscriptFetcher
 from youtube_summarizer.transcript_client import (
     TranscriptBlocked,
+    TranscriptDataCapReached,
     TranscriptResult,
     TranscriptTransientError,
     TranscriptUnavailable,
@@ -99,16 +100,28 @@ class FakeBreaker:
         return self.cooldown
 
 
+class FakeCap:
+    def __init__(self, reached: bool = False):
+        self.reached = reached
+
+    def is_reached(self):
+        return self.reached
+
+
 @pytest.fixture
 def build():
-    def _build(video=None, outcome=RESULT, limiter=None, breaker=None, max_attempts=3):
+    def _build(
+        video=None, outcome=RESULT, limiter=None, breaker=None, max_attempts=3, data_cap=None
+    ):
         parts = {
             "videos": FakeVideos(make_video() if video is None else video),
             "client": FakeClient(outcome),
             "limiter": limiter or FakeLimiter(),
             "breaker": breaker or FakeBreaker(),
         }
-        fetcher = TranscriptFetcher(**parts, max_attempts=max_attempts, now=lambda: NOW)
+        fetcher = TranscriptFetcher(
+            **parts, max_attempts=max_attempts, now=lambda: NOW, data_cap=data_cap
+        )
         return fetcher, parts
 
     return _build
@@ -204,3 +217,21 @@ def test_transient_errors_back_off_then_fail(build):
     assert p["videos"].deferred[0] == NOW + timedelta(minutes=30)
     assert fetcher.process(VIDEO_ID) == Outcome.FAILED
     assert p["videos"].finished == (TranscriptStatus.FAILED, "Network error")
+
+
+def test_waits_without_a_slot_or_a_request_once_the_data_cap_is_reached(build):
+    fetcher, parts = build(data_cap=FakeCap(reached=True))
+    assert fetcher.process(VIDEO_ID) == Outcome.DEFERRED
+    assert parts["limiter"].calls == 0
+    assert parts["client"].calls == 0
+    until, error = parts["videos"].deferred
+    assert until is None  # queued again as soon as usage is back under the cap
+    assert "data cap" in error
+
+
+def test_data_cap_reached_mid_fetch_defers_without_counting_as_a_block(build):
+    fetcher, parts = build(outcome=TranscriptDataCapReached("cap"), data_cap=FakeCap())
+    assert fetcher.process(VIDEO_ID) == Outcome.DEFERRED
+    assert parts["breaker"].tripped_with is None
+    assert parts["videos"].attempts == 0
+    assert parts["videos"].deferred[0] is None
