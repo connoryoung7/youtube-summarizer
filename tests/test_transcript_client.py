@@ -13,12 +13,15 @@ from youtube_summarizer.transcript_client import (
     CONNECTION_OVERHEAD_BYTES,
     FRAMING_OVERHEAD,
     ROTATING_PROXY_BLOCK_RETRIES,
-    TranscriptBlocked,
     TranscriptClient,
+    _MeteredAdapter,
+)
+from youtube_summarizer.transcription import (
+    TranscriptBlocked,
     TranscriptDataCapReached,
+    TranscriptionProvider,
     TranscriptResult,
     TranscriptUnavailable,
-    _MeteredAdapter,
 )
 
 PROXY = "http://user:pass@proxy.example.com:8080"
@@ -52,6 +55,13 @@ def script(client: TranscriptClient, *outcomes):
 
     client._fetch_once = fetch_once
     return calls
+
+
+def test_is_a_transcription_provider():
+    client = TranscriptClient(["en"])
+    script(client, RESULT)
+    provider: TranscriptionProvider = client  # the type checker holds it to the Protocol
+    assert provider.fetch(youtube_video_id="dQw4w9WgXcQ") == RESULT
 
 
 # --- Proxy settings ---

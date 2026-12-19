@@ -5,7 +5,7 @@ import pytest
 from youtube_summarizer.models import TranscriptStatus, Video, VideoKind
 from youtube_summarizer.rate_limit import Reservation
 from youtube_summarizer.services import Outcome, TranscriptFetcher
-from youtube_summarizer.transcript_client import (
+from youtube_summarizer.transcription import (
     TranscriptBlocked,
     TranscriptDataCapReached,
     TranscriptResult,
@@ -57,7 +57,7 @@ class FakeVideos:
         self.saved = result
 
 
-class FakeClient:
+class FakeProvider:
     def __init__(self, outcome):
         self.outcome = outcome
         self.calls = 0
@@ -115,7 +115,7 @@ def build():
     ):
         parts = {
             "videos": FakeVideos(make_video() if video is None else video),
-            "client": FakeClient(outcome),
+            "provider": FakeProvider(outcome),
             "limiter": limiter or FakeLimiter(),
             "breaker": breaker or FakeBreaker(),
         }
@@ -139,7 +139,7 @@ def test_skips_videos_no_longer_pending(build, status):
     fetcher, p = build(video=make_video(status=status))
     assert fetcher.process(VIDEO_ID) == Outcome.SKIPPED
     assert p["limiter"].calls == 0  # duplicates don't use up a rate-limit slot
-    assert p["client"].calls == 0
+    assert p["provider"].calls == 0
 
 
 def test_skips_unknown_videos(build):
@@ -154,7 +154,7 @@ def test_open_breaker_defers_without_touching_youtube(build):
     # No retry time of its own: it's released as soon as the breaker closes.
     assert p["videos"].deferred[0] is None
     assert p["limiter"].calls == 0
-    assert p["client"].calls == 0
+    assert p["provider"].calls == 0
 
 
 def test_breaker_tripped_while_waiting_for_a_slot_defers(build):
@@ -162,14 +162,14 @@ def test_breaker_tripped_while_waiting_for_a_slot_defers(build):
     limiter = FakeLimiter(on_acquire=lambda: setattr(breaker, "open_for", 300))
     fetcher, p = build(limiter=limiter, breaker=breaker)
     assert fetcher.process(VIDEO_ID) == Outcome.DEFERRED
-    assert p["client"].calls == 0
+    assert p["provider"].calls == 0
 
 
 def test_no_slot_soon_enough_defers_until_one_frees_up(build):
     fetcher, p = build(limiter=FakeLimiter(Reservation(False, 420.0)))
     assert fetcher.process(VIDEO_ID) == Outcome.DEFERRED
     assert p["videos"].deferred[0] == NOW + timedelta(seconds=420)
-    assert p["client"].calls == 0
+    assert p["provider"].calls == 0
 
 
 def test_block_trips_the_breaker_and_defers_until_it_closes(build):
@@ -223,7 +223,7 @@ def test_waits_without_a_slot_or_a_request_once_the_data_cap_is_reached(build):
     fetcher, parts = build(data_cap=FakeCap(reached=True))
     assert fetcher.process(VIDEO_ID) == Outcome.DEFERRED
     assert parts["limiter"].calls == 0
-    assert parts["client"].calls == 0
+    assert parts["provider"].calls == 0
     until, error = parts["videos"].deferred
     assert until is None  # queued again as soon as usage is back under the cap
     assert "data cap" in error

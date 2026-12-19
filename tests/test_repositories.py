@@ -5,7 +5,7 @@ import pytest
 from youtube_summarizer.models import TranscriptStatus, VideoKind
 from youtube_summarizer.repositories.channel_repo import ChannelRepo
 from youtube_summarizer.repositories.video_repo import VideoRepo
-from youtube_summarizer.transcript_client import TranscriptResult
+from youtube_summarizer.transcription import TranscriptResult
 from youtube_summarizer.youtube_client import ChannelDto, VideoDto
 
 CHANNEL = ChannelDto(

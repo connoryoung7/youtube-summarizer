@@ -1,7 +1,7 @@
-"""Transcript downloads via youtube-transcript-api, with its errors sorted by what to do next."""
+"""The TranscriptionProvider that reads YouTube's own captions through youtube-transcript-api,
+with its errors sorted by what to do next."""
 
 import logging
-from dataclasses import dataclass
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -23,6 +23,13 @@ from youtube_transcript_api import (
 from youtube_transcript_api.proxies import GenericProxyConfig
 
 from youtube_summarizer.rate_limit import DataCap
+from youtube_summarizer.transcription import (
+    TranscriptBlocked,
+    TranscriptDataCapReached,
+    TranscriptResult,
+    TranscriptTransientError,
+    TranscriptUnavailable,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,38 +41,6 @@ ROTATING_PROXY_BLOCK_RETRIES = 3
 # handshake even when its connection is reused, so the count errs high.
 CONNECTION_OVERHEAD_BYTES = 8 * 1024
 FRAMING_OVERHEAD = 0.05
-
-
-@dataclass(frozen=True)
-class TranscriptResult:
-    language_code: str
-    language: str
-    is_generated: bool
-    segments: list[dict]  # [{"text": str, "start": float, "duration": float}, ...]
-
-    @property
-    def text(self) -> str:
-        return "\n".join(segment["text"] for segment in self.segments)
-
-
-class TranscriptError(Exception):
-    pass
-
-
-class TranscriptUnavailable(TranscriptError):
-    """The video has no usable transcript (captions disabled, private, removed, ...)."""
-
-
-class TranscriptBlocked(TranscriptError):
-    """YouTube is refusing requests from this IP (HTTP 429, captcha, or bot check)."""
-
-
-class TranscriptTransientError(TranscriptError):
-    """Probably temporary (network trouble, an unexpected response); retry later."""
-
-
-class TranscriptDataCapReached(TranscriptError):
-    """The proxy data cap is used up, so the request wasn't sent."""
 
 
 _UNAVAILABLE = (
@@ -160,6 +135,8 @@ class _RotatingProxyConfig(GenericProxyConfig):
 
 
 class TranscriptClient:
+    """A TranscriptionProvider: YouTube's captions, optionally through a proxy."""
+
     def __init__(
         self,
         languages: list[str],
@@ -187,24 +164,24 @@ class TranscriptClient:
         # reason to pause fetching for everyone.
         self._block_retries = ROTATING_PROXY_BLOCK_RETRIES if proxy and rotating else 0
 
-    def fetch(self, video_id: str) -> TranscriptResult:
+    def fetch(self, youtube_video_id: str) -> TranscriptResult:
         """Prefer the configured languages (manual captions over auto-generated ones),
         falling back to whatever language the video has. Raises TranscriptBlocked only once
         every attempt has been blocked."""
         attempts = self._block_retries + 1
         for attempt in range(1, attempts):
             try:
-                return self._fetch_once(video_id)
+                return self._fetch_once(youtube_video_id)
             except TranscriptBlocked as e:
                 logger.info(
                     "Blocked fetching %s (attempt %d of %d); retrying through a new proxy IP: %s",
-                    video_id,
+                    youtube_video_id,
                     attempt,
                     attempts,
                     e,
                 )
         try:
-            return self._fetch_once(video_id)
+            return self._fetch_once(youtube_video_id)
         except TranscriptBlocked as e:
             if attempts == 1:
                 raise
