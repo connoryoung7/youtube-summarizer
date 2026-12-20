@@ -37,6 +37,49 @@
         "title": "Channel",
         "type": "object"
       },
+      "ChannelToAdd": {
+        "properties": {
+          "channel": {
+            "description": "An @handle, a channel id (UC...), or a youtube.com/@handle or youtube.com/channel/UC... URL.",
+            "examples": [
+              "@thatpickleballguy"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "max_shorts": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many of the newest shorts each sync pulls; 0 skips shorts. Omit as for max_videos.",
+            "title": "Max Shorts"
+          },
+          "max_videos": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many of the newest long-form videos each sync pulls. Omit to keep the channel's current limit, or to take the default for a new channel.",
+            "title": "Max Videos"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "title": "ChannelToAdd",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -73,6 +116,68 @@
           "duration"
         ],
         "title": "Segment",
+        "type": "object"
+      },
+      "TrackedChannel": {
+        "properties": {
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "@thatpickleballguy"
+            ],
+            "title": "Handle"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until its first sync.",
+            "title": "Last Synced At"
+          },
+          "max_shorts": {
+            "description": "How many of the newest shorts each sync pulls.",
+            "title": "Max Shorts",
+            "type": "integer"
+          },
+          "max_videos": {
+            "description": "How many of the newest long-form videos each sync pulls.",
+            "title": "Max Videos",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "youtube_channel_id": {
+            "examples": [
+              "UCuHP7q94VYp-9W19pk8cjjw"
+            ],
+            "title": "Youtube Channel Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "youtube_channel_id",
+          "handle",
+          "name",
+          "max_videos",
+          "max_shorts",
+          "last_synced_at"
+        ],
+        "title": "TrackedChannel",
         "type": "object"
       },
       "Transcript": {
@@ -264,12 +369,60 @@
     }
   },
   "info": {
-    "description": "Read-only access to the transcripts this service has fetched.",
+    "description": "Read the transcripts this service has fetched, and add channels for it to sync.",
     "title": "youtube-summarizer",
     "version": "1"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/channels": {
+      "post": {
+        "description": "Track a channel. Scheduled syncs then pull its newest videos and shorts, and fetch\ntheir transcripts. Nothing is synced straight away: the channel waits for the next\nscheduled sync.\n\nAdding a channel that's already stored tracks it again if it had been removed, and\nchanges only the limits given.",
+        "operationId": "add_channel_v1_channels_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelToAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackedChannel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "YouTube has no channel with that handle, id or URL."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "The YouTube Data API returned an error."
+          },
+          "503": {
+            "description": "The YouTube Data API is unreachable, or its daily quota is used up (it resets at midnight Pacific time). Try again later."
+          }
+        },
+        "summary": "Add Channel"
+      }
+    },
     "/v1/transcripts": {
       "get": {
         "description": "Fetched transcripts in the order they were saved, oldest first, with their video's\nmetadata.\n\nTo stay in sync, keep the last `next_cursor` and poll with it. Each page carries only\ntranscripts saved since, including ones fetched again (for instance when a creator's\ncaptions replace auto-generated ones), so a consumer should replace what it holds for\na video rather than add to it. A transcript is served about a minute after it is saved.",

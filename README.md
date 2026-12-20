@@ -3,7 +3,7 @@
 Pulls the newest videos and shorts from the YouTube channels you track, or specific videos
 you name, and downloads their transcripts into Postgres. The work runs on a Celery queue,
 and transcript requests are rate limited across all workers so YouTube doesn't block you.
-Other applications read the transcripts through a read-only HTTP API.
+Other applications read the transcripts, and add channels, through an HTTP API.
 
 ## Quick start (Docker)
 
@@ -66,11 +66,14 @@ To open it from another machine, forward the port instead of publishing it more 
   `tailscale serve --https=443 off`.
 - **SSH**: `ssh -L 5555:localhost:5555 you@server`, then open <http://localhost:5555>.
 
-## Reading transcripts over HTTP
+## The HTTP API
 
-Other applications read transcripts through a read-only API, not the database:
-`GET /v1/transcripts` at <http://localhost:8000>, documented at
-<http://localhost:8000/docs>.
+Other applications use an HTTP API at <http://localhost:8000>, not the database. It's
+documented at <http://localhost:8000/docs>.
+
+### Reading transcripts
+
+`GET /v1/transcripts` returns fetched transcripts:
 
 ```sh
 curl 'http://localhost:8000/v1/transcripts?limit=50'
@@ -88,15 +91,33 @@ curl 'http://localhost:8000/v1/transcripts?after=<next_cursor>'
 - **Nothing is skipped.** A transcript is served about a minute after it's saved, so one
   whose save commits late can't land behind a cursor already handed out.
 
+### Adding a channel
+
+`POST /v1/channels` tracks a channel, like `channels add --no-sync`. The next scheduled
+sync picks it up, or run `sync @handle` to sync it sooner. The limits are optional: leave
+them out to use the defaults for a new channel or keep an existing channel's.
+
+```sh
+curl -X POST http://localhost:8000/v1/channels -H 'Content-Type: application/json' \
+    -d '{"channel": "@thatpickleballguy", "max_videos": 10, "max_shorts": 0}'
+```
+
+`channel` takes the same references as the CLI. A channel YouTube doesn't know returns
+404. Adding a channel that's already stored tracks it again and changes only the limits
+you send.
+
+### The contract and access
+
 `openapi.json` is the contract. A test fails whenever the API stops matching it.
 Changes that add fields are backward compatible; regenerate the file with
 `UPDATE_OPENAPI_SNAPSHOT=1 uv run pytest tests/test_api.py`. Renaming or removing a field
 breaks clients, so it belongs under `/v2`.
 
-The API has no authentication, so Docker publishes it on localhost only. Another compose
-project reaches it over the `youtube-summarizer-api` network, at
-`http://youtube-summarizer-api:8000`. Only the API is on that network, so Postgres and
-Redis stay out of reach:
+The API has no authentication, so Docker publishes it on localhost only. Anything that
+can reach it can add channels, which spends YouTube Data API quota and, as their videos
+sync, proxy data. Another compose project reaches it over the `youtube-summarizer-api`
+network, at `http://youtube-summarizer-api:8000`. Only the API is on that network, so
+Postgres and Redis stay out of reach:
 
 ```yaml
 services:
