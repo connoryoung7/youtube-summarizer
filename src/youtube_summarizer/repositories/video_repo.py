@@ -198,6 +198,38 @@ class VideoRepo:
             )
             return cur.fetchall()
 
+    def transcripts_saved_after(
+        self, after: tuple[datetime, int] | None, limit: int, settle: timedelta
+    ) -> list[dict]:
+        """Up to `limit` transcripts in the order they were last saved, starting after the
+        position `after`: a transcript's fetched_at and video id. A re-fetched transcript
+        moves to the end.
+
+        Transcripts saved within the last `settle` are held back. fetched_at is when the
+        saving transaction began, but the row only becomes visible when it commits, so one
+        saved just now could still appear behind a position already handed out and be
+        skipped. Saving a transcript takes milliseconds, so a settle time of a minute or so
+        means nothing is skipped."""
+        after_at, after_id = after or (_OLDEST, 0)
+        with self._connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT t.video_id, t.fetched_at, t.language_code, t.language,
+                    t.is_generated, t.segments,
+                    v.youtube_video_id, v.kind, v.title, v.published_at, v.duration,
+                    c.youtube_channel_id, c.handle, c.name AS channel_name
+                FROM transcripts t
+                JOIN videos v ON v.id = t.video_id
+                JOIN channels c ON c.id = v.channel_id
+                WHERE (t.fetched_at, t.video_id) > (%(after_at)s, %(after_id)s)
+                    AND t.fetched_at <= NOW() - %(settle)s
+                ORDER BY t.fetched_at, t.video_id
+                LIMIT %(limit)s
+                """,
+                {"after_at": after_at, "after_id": after_id, "settle": settle, "limit": limit},
+            )
+            return cur.fetchall()
+
     @staticmethod
     def _set_status(
         conn: psycopg.Connection, youtube_video_id: str, status: TranscriptStatus, error: str | None
