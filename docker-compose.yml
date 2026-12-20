@@ -73,7 +73,7 @@ services:
     ports:
       - "127.0.0.1:5555:5555"
 
-  # Read-only HTTP API over fetched transcripts, for other applications: docs at
+  # HTTP API for other applications, to read fetched transcripts and add channels: docs at
   # http://localhost:8000/docs. It has no authentication, so it's published on localhost
   # only. Other compose projects reach it over the shared network below.
   api:

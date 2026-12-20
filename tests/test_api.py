@@ -11,7 +11,13 @@ from youtube_summarizer.models import VideoKind
 from youtube_summarizer.repositories.channel_repo import ChannelRepo
 from youtube_summarizer.repositories.video_repo import VideoRepo
 from youtube_summarizer.transcription import TranscriptResult
-from youtube_summarizer.youtube_client import ChannelDto, VideoDto
+from youtube_summarizer.youtube_client import (
+    ChannelDto,
+    VideoDto,
+    YoutubeApiError,
+    YoutubeQuotaExceeded,
+    YoutubeTransientError,
+)
 
 OPENAPI_SNAPSHOT = Path(__file__).parents[1] / "openapi.json"
 CHANNEL = ChannelDto(
@@ -67,7 +73,30 @@ def test_limit_out_of_range_is_rejected(limit):
 @pytest.fixture
 def client(connect):
     api.app.dependency_overrides[api.video_repo] = lambda: VideoRepo(connect)
+    api.app.dependency_overrides[api.channel_repo] = lambda: ChannelRepo(connect)
     yield TestClient(api.app)
+    api.app.dependency_overrides.clear()
+
+
+class FakeYoutube:
+    """Answers channel lookups with `result`: a channel, None (not found), or an error."""
+
+    def __init__(self):
+        self.result: ChannelDto | Exception | None = CHANNEL
+        self.lookups: list[str] = []
+
+    def resolve_channel(self, ref: str) -> ChannelDto | None:
+        self.lookups.append(ref)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+@pytest.fixture
+def youtube():
+    fake = FakeYoutube()
+    api.app.dependency_overrides[api.youtube_client] = lambda: fake
+    yield fake
     api.app.dependency_overrides.clear()
 
 
@@ -168,3 +197,73 @@ def test_item_carries_video_channel_and_timed_segments(client, save):
     transcript = item["transcript"]
     assert (transcript["language_code"], transcript["is_generated"]) == ("en", True)
     assert transcript["segments"] == TRANSCRIPT.segments
+
+
+def test_adds_a_channel_for_later_syncs(client, youtube, connect):
+    response = client.post("/v1/channels", json={"channel": "@ThatPickleballGuy"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "youtube_channel_id": CHANNEL.youtube_channel_id,
+        "handle": "@thatpickleballguy",
+        "name": "That Pickleball Guy",
+        "max_videos": 10,
+        "max_shorts": 10,
+        "last_synced_at": None,
+    }
+    assert youtube.lookups == ["@ThatPickleballGuy"]
+    tracked = ChannelRepo(connect).list_channels(tracked_only=True)
+    assert [c.youtube_channel_id for c in tracked] == [CHANNEL.youtube_channel_id]
+
+
+def test_adding_a_removed_channel_tracks_it_again_and_changes_only_the_limits_given(
+    client, youtube, connect
+):
+    channels = ChannelRepo(connect)
+    channels.untrack(channels.track(CHANNEL, max_videos=3, max_shorts=2).id)
+
+    body = client.post("/v1/channels", json={"channel": "@thatpickleballguy", "max_shorts": 0})
+
+    assert (body.json()["max_videos"], body.json()["max_shorts"]) == (3, 0)
+    stored = channels.find("@thatpickleballguy")
+    assert stored is not None and stored.tracked
+
+
+def test_a_channel_youtube_does_not_know_is_not_found(youtube):
+    youtube.result = None
+
+    response = TestClient(api.app).post("/v1/channels", json={"channel": "@nobody"})
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"channel": "https://example.com/@thatpickleballguy"},
+        {"channel": "@thatpickleballguy", "max_videos": -1},
+        {"max_videos": 5},
+    ],
+)
+def test_rejects_a_bad_request_without_asking_youtube(youtube, body):
+    response = TestClient(api.app).post("/v1/channels", json=body)
+
+    assert response.status_code == 422
+    assert youtube.lookups == []
+
+
+@pytest.mark.parametrize(
+    "error, status",
+    [
+        (YoutubeQuotaExceeded("YouTube Data API error 403: quota", 403, "quotaExceeded"), 503),
+        (YoutubeTransientError("Request failed: url=/channels?key=SECRET-KEY"), 503),
+        (YoutubeApiError("YouTube Data API error 400: key=SECRET-KEY", 400), 502),
+    ],
+)
+def test_youtube_errors_are_reported_without_their_details(youtube, error, status):
+    youtube.result = error
+
+    response = TestClient(api.app).post("/v1/channels", json={"channel": "@thatpickleballguy"})
+
+    assert response.status_code == status
+    assert "SECRET-KEY" not in response.text
