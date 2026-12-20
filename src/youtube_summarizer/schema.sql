@@ -25,7 +25,6 @@ CREATE TABLE IF NOT EXISTS videos (
     view_count BIGINT,
     like_count BIGINT,
     comment_count BIGINT,
-    summarization TEXT,
     transcript_status TEXT NOT NULL DEFAULT 'pending'
         CHECK (transcript_status IN ('pending', 'fetched', 'unavailable', 'failed')),
     transcript_error TEXT,
@@ -35,6 +34,10 @@ CREATE TABLE IF NOT EXISTS videos (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Removed: summarizing belongs to the applications that read transcripts, not this service.
+-- Nothing ever wrote to it.
+ALTER TABLE videos DROP COLUMN IF EXISTS summarization;
 
 CREATE INDEX IF NOT EXISTS videos_pending_idx
     ON videos (transcript_retry_after) WHERE transcript_status = 'pending';
